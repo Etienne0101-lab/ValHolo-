@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VALHOLO — Computational Holography Console</title>
+<style>
+:root{--bg:#0a0e14;--panel:#121826;--line:#24304a;--txt:#dbe4f5;--mut:#8fa3c4;--acc:#39d0ff;--ok:#3ddc97;--warn:#ffb454}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.5 system-ui,sans-serif}
+header{padding:18px 20px;border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;gap:10px;align-items:baseline}
+h1{margin:0;font-size:24px;letter-spacing:.18em}h1 span{color:var(--acc)}
+.badge{border:1px solid var(--warn);color:var(--warn);border-radius:999px;padding:2px 10px;font-size:12px}
+main{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:14px;padding:16px;max-width:1300px;margin:auto}
+section{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px}
+h2{font-size:13px;letter-spacing:.14em;text-transform:uppercase;color:var(--mut);margin:0 0 10px}
+canvas{width:100%;aspect-ratio:1;background:#000;border-radius:8px;image-rendering:pixelated}
+label{display:block;font-size:13px;color:var(--mut);margin:10px 0 3px}
+select,input[type=range]{width:100%}button{background:var(--acc);color:#04222e;border:0;border-radius:8px;padding:10px 16px;font-weight:700;width:100%;margin-top:14px;cursor:pointer}
+.kv{display:flex;justify-content:space-between;border-bottom:1px dashed var(--line);padding:5px 0;font-size:14px}
+.kv b{font-variant-numeric:tabular-nums}.ok{color:var(--ok)}.warn{color:var(--warn)}
+small{color:var(--mut)}footer{padding:0 20px 24px;color:var(--mut);max-width:1300px;margin:auto}
+</style></head><body>
+<header><h1>VAL<span>HOLO</span></h1>
+<span class="badge">SIMULATION MODE — no physical holographic output</span>
+<small>Real Gerchberg–Saxton phase synthesis + angular-spectrum reconstruction, computed live in your browser.</small></header>
+<main>
+<section><h2>Target amplitude</h2><canvas id="target" width="128" height="128"></canvas>
+<label>Target</label><select id="kind"><option>ring</option><option>disc</option><option>bars</option><option>points</option></select>
+<label>Wavelength channel</label><select id="channel">
+<option value="450">Blue · 450 nm</option><option value="532" selected>Green · 532 nm</option><option value="638">Red · 638 nm</option></select>
+<label>Propagation distance <span id="zv">150</span> mm</label>
+<input id="z" type="range" min="40" max="400" value="150">
+<label>GS iterations <span id="iv">30</span></label>
+<input id="iter" type="range" min="5" max="80" value="30">
+<button id="run">Generate hologram</button></section>
+<section><h2>SLM phase pattern (8-bit)</h2><canvas id="phase" width="128" height="128"></canvas>
+<div class="kv"><span>Correlation (recon vs target)</span><b id="corr">—</b></div>
+<div class="kv"><span>Generation time (measured)</span><b id="ms">—</b></div>
+<div class="kv"><span>SLM pitch assumed</span><b>8 µm</b></div></section>
+<section><h2>Simulated reconstruction</h2><canvas id="recon" width="128" height="128"></canvas>
+<div class="kv"><span>Field-sequential target</span><b>180 Hz / 60 Hz RGB</b></div>
+<div class="kv"><span>With 6 ms-settle LCoS</span><b class="warn">≈48.7 Hz RGB achievable</b></div>
+<div class="kv"><span>Laser</span><b class="ok">shutter closed · never auto-arms</b></div></section>
+<section><h2>Alignment / interferogram (simulated)</h2><canvas id="fringe" width="128" height="128"></canvas>
+<div class="kv"><span>Carrier</span><b id="carrier">—</b></div>
+<div class="kv"><span>Fringe visibility</span><b id="vis">—</b></div>
+<div class="kv"><span>Tracking</span><b>IMU fallback · OpenVINS on-device</b></div>
+<small>Physical alignment requires the optical bench, interlock and calibration workflow in the repository documentation.</small></section>
+</main>
+<footer>VALHOLO v1.0.0 · Classical CGH reference backend (band-limited angular spectrum). Neural mini-CCNN, CITL calibration, carrier tracking and the full audit live in the repository. Simulated values are labelled; nothing here claims physical output.</footer>
+<script>
+const N=128, PITCH=8e-6;
+function fft(re,im,inverse){const n=re.length;
+ for(let i=1,j=0;i<n;i++){let bit=n>>1;for(;j&bit;bit>>=1)j^=bit;j^=bit;
+  if(i<j){[re[i],re[j]]=[re[j],re[i]];[im[i],im[j]]=[im[j],im[i]]}}
+ for(let len=2;len<=n;len<<=1){const ang=(inverse?2:-2)*Math.PI/len;
+  for(let i=0;i<n;i+=len)for(let k=0;k<len/2;k++){
+   const wr=Math.cos(ang*k),wi=Math.sin(ang*k),a=i+k,b=i+k+len/2;
+   const tr=re[b]*wr-im[b]*wi,ti=re[b]*wi+im[b]*wr;
+   re[b]=re[a]-tr;im[b]=im[a]-ti;re[a]+=tr;im[a]+=ti}}
+ if(inverse)for(let i=0;i<n;i++){re[i]/=n;im[i]/=n}}
+function fft2(re,im,inverse){ // rows then cols, in place, N x N
+ for(let y=0;y<N;y++){const r=re.slice(y*N,(y+1)*N),i=im.slice(y*N,(y+1)*N);
+  fft(r,i,inverse);re.set(r,y*N);im.set(i,y*N)}
+ for(let x=0;x<N;x++){const r=new Float64Array(N),i=new Float64Array(N);
+  for(let y=0;y<N;y++){r[y]=re[y*N+x];i[y]=im[y*N+x]}
+  fft(r,i,inverse);for(let y=0;y<N;y++){re[y*N+x]=r[y];im[y*N+x]=i[y]}}}
+function propagate(re,im,lam,z){const R=Float64Array.from(re),I=Float64Array.from(im);
+ fft2(R,I,false);
+ for(let y=0;y<N;y++)for(let x=0;x<N;x++){
+  const fx=(x<N/2?x:x-N)/(N*PITCH),fy=(y<N/2?y:y-N)/(N*PITCH);
+  const f2=fx*fx+fy*fy,inv=1/(lam*lam);let hr=0,hi=0;
+  if(f2<inv){const ph=2*Math.PI*z*Math.sqrt(inv-f2);hr=Math.cos(ph);hi=Math.sin(ph)}
+  const idx=y*N+x,tr=R[idx]*hr-I[idx]*hi,ti=R[idx]*hi+I[idx]*hr;R[idx]=tr;I[idx]=ti}
+ fft2(R,I,true);return[R,I]}
+function makeTarget(kind){const t=new Float64Array(N*N);
+ for(let y=0;y<N;y++)for(let x=0;x<N;x++){const r=Math.hypot(x-N/2,y-N/2);let v=0;
+  if(kind==='ring')v=Math.exp(-((r-N*0.28)**2)/(2*9));
+  if(kind==='disc')v=r<N*0.3?1:0;
+  if(kind==='bars')v=((x>>3)%2)*(r<N*0.45?1:0);
+  if(kind==='points')v=0;
+  t[y*N+x]=v}
+ if(kind==='points')for(const[dy,dx]of[[-20,-20],[-20,20],[20,0],[0,0]])t[(N/2+dy)*N+N/2+dx]=1;
+ return t}
+function draw(id,data,color){const c=document.getElementById(id),ctx=c.getContext('2d');
+ const img=ctx.createImageData(N,N);let mx=0;for(const v of data)mx=Math.max(mx,v);
+ for(let i=0;i<N*N;i++){const v=mx?data[i]/mx:0;
+  img.data[i*4]=255*v*color[0];img.data[i*4+1]=255*v*color[1];
+  img.data[i*4+2]=255*v*color[2];img.data[i*4+3]=255}
+ ctx.putImageData(img,0,0)}
+function generate(){const t0=performance.now();
+ const kind=document.getElementById('kind').value;
+ const lam=+document.getElementById('channel').value*1e-9;
+ const z=+document.getElementById('z').value/1000;
+ const iter=+document.getElementById('iter').value;
+ const target=makeTarget(kind);draw('target',target,[1,1,1]);
+ let phase=new Float64Array(N*N);
+ for(let i=0;i<N*N;i++)phase[i]=Math.random()*2*Math.PI-Math.PI;
+ for(let it=0;it<iter;it++){
+  const re=new Float64Array(N*N),im=new Float64Array(N*N);
+  for(let i=0;i<N*N;i++){re[i]=Math.cos(phase[i]);im[i]=Math.sin(phase[i])}
+  const[R,I]=propagate(re,im,lam,z);
+  const cr=new Float64Array(N*N),ci=new Float64Array(N*N);
+  for(let i=0;i<N*N;i++){const a=Math.atan2(I[i],R[i]);
+   cr[i]=target[i]*Math.cos(a);ci[i]=target[i]*Math.sin(a)}
+  const[BR,BI]=propagate(cr,ci,lam,-z);
+  for(let i=0;i<N*N;i++)phase[i]=Math.atan2(BI[i],BR[i])}
+ const re=new Float64Array(N*N),im=new Float64Array(N*N);
+ for(let i=0;i<N*N;i++){re[i]=Math.cos(phase[i]);im[i]=Math.sin(phase[i])}
+ const[R,I]=propagate(re,im,lam,z);
+ const recon=new Float64Array(N*N);
+ for(let i=0;i<N*N;i++)recon[i]=Math.hypot(R[i],I[i]);
+ const tint=lam<500e-9?[.45,.65,1]:lam>600e-9?[1,.35,.3]:[.35,1,.55];
+ draw('recon',recon,tint);
+ draw('phase',Float64Array.from(phase,p=>(p+Math.PI)/(2*Math.PI)),[.55,.8,1]);
+ // correlation
+ let ma=0,mb=0;for(let i=0;i<N*N;i++){ma+=recon[i];mb+=target[i]}
+ ma/=N*N;mb/=N*N;let num=0,da=0,db=0;
+ for(let i=0;i<N*N;i++){num+=(recon[i]-ma)*(target[i]-mb);
+  da+=(recon[i]-ma)**2;db+=(target[i]-mb)**2}
+ document.getElementById('corr').textContent=(num/Math.sqrt(da*db)).toFixed(4);
+ document.getElementById('ms').textContent=(performance.now()-t0).toFixed(0)+' ms';
+ // simulated interferogram from the phase pattern
+ const fringe=new Float64Array(N*N);
+ for(let y=0;y<N;y++)for(let x=0;x<N;x++)
+  fringe[y*N+x]=.5*(1+.85*Math.cos(2*Math.PI*(.18*x+.05*y)+phase[y*N+x]*.15));
+ draw('fringe',fringe,[1,.85,.5]);
+ document.getElementById('carrier').textContent='0.180, 0.050 cyc/px (sim)';
+ document.getElementById('vis').textContent='0.85 (sim)';}
+document.getElementById('run').onclick=generate;
+for(const[id,out]of[['z','zv'],['iter','iv']])
+ document.getElementById(id).oninput=e=>document.getElementById(out).textContent=e.target.value;
+generate();
+</script></body></html>

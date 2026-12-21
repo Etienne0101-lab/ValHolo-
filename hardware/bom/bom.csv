@@ -1,0 +1,14 @@
+item,qty,role,notes,source_class
+Phase-only LCoS SLM (1080p class),1,Hologram display,"Verify phase range at 450/532/638 nm, settle time, HDMI/DP input; settle time decides achievable field rate",commercial
+RGB laser module 450/532/638 nm,1,Illumination,"Class 3B/4 hazard: interlocked enclosure, shutter, eyewear, independent safety review required",commercial
+Beam combiner + spatial filter,1,Illumination conditioning,Per-wavelength power balance,commercial
+2020 aluminium extrusion 300 mm,2,Bench rail,Printed jig only; real extrusion for stability,commercial
+Kinematic mounts (1 inch),4,Mirror/lens/beamsplitter,Printed plates locate; commercial mounts hold alignment,commercial
+Relay lenses f=50-100 mm,2,4f relay SLM to output plane,Match SLM size to eyebox/output,commercial
+Beamsplitter cube 50/50,1,Interferometric pick-off,AR coated for RGB,commercial
+Tooling balls 3/8 inch + magnets,12,Kinematic seats,Repeatable module swap,commercial
+FPGA/MCU timing controller,1,Deterministic SLM + laser sync,"Preferred fallback: Android scanout is not deterministic; speaks valholo packet protocol",commercial/dev-board
+Thermal sensors (I2C),4,Mount/SLM/laser/camera temperature,Feed PI drift compensation,commercial
+PETG-CF filament,1 kg,Printed mounts/cradle/shield,"Not sub-micron stable alone across temperature",consumable
+Laser safety eyewear OD-rated RGB,1,Operator protection,Match wavelengths and power,commercial
+Interlock switches + shutter,1,Safety chain,Hardware interlock independent of software,commercial

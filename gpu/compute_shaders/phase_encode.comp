@@ -1,0 +1,24 @@
+#version 450
+// VALHOLO Vulkan compute: phase wrap + measured-LUT encode to SLM gray.
+// LUT (256 entries, gray->phase) is uploaded from calibration; encoding
+// inverts it by search. FP16 is used only where the device reports
+// shaderFloat16 AND the operation was validated — never assumed.
+layout(local_size_x = 16, local_size_y = 16) in;
+layout(set = 0, binding = 0) readonly buffer PhaseIn { float phase[]; };
+layout(set = 0, binding = 1) readonly buffer Lut { float lut[256]; };
+layout(set = 0, binding = 2) writeonly buffer GrayOut { uint gray[]; };
+layout(push_constant) uniform Push { uint width; uint height; float phaseRange; } pc;
+
+void main() {
+    uint x = gl_GlobalInvocationID.x, y = gl_GlobalInvocationID.y;
+    if (x >= pc.width || y >= pc.height) return;
+    uint idx = y * pc.width + x;
+    float desired = min(mod(phase[idx], 6.28318530718), pc.phaseRange);
+    // binary search the monotonic measured LUT
+    uint lo = 0u, hi = 255u;
+    while (lo < hi) {
+        uint mid = (lo + hi) / 2u;
+        if (lut[mid] < desired) lo = mid + 1u; else hi = mid;
+    }
+    gray[idx] = lo;
+}
